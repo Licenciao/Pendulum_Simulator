@@ -1,0 +1,4 @@
+# Archivos objeto intermedios de compilacion
+build/
+linux/build/
+*.o
