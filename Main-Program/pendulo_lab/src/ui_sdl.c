@@ -65,12 +65,18 @@ void app_state_init(AppState *app)
     app->ui_om2_deg = 0.0f;
     app->ui_rev_T   = 5.0f;
 
-    app->integ          = INTEG_GL_IRK4;
-    app->dt             = 0.002;
-    app->paused         = 0;
-    app->speed_mult     = 1;
-    app->show_ref_ghost = 1;
-    app->active_val_tab = 0;
+    app->integ            = INTEG_GL_IRK4;
+    app->dt               = 0.002;
+    app->paused           = 0;
+    app->speed_mult       = 1;
+    app->show_ref_ghost   = 1;
+    app->active_val_tab   = 0;
+    app->telem_plot_mode  = 1; /* Mostrar grafica de trayectorias al abrir */
+    app->traj_show[0]     = 1; /* Azul (m1) */
+    app->traj_show[1]     = 1; /* Rojo (m2) */
+    app->traj_show[2]     = 1; /* Gemelo 1 (ref m1) */
+    app->traj_show[3]     = 1; /* Gemelo 2 (ref m2) */
+    app->traj_wrap_angles = 1; /* [-180, +180] deg por defecto */
 
     validator_init(&app->validator);
     app_state_reset(app);
@@ -375,6 +381,216 @@ static void draw_ring_plot(struct nk_context *ctx, float height,
     }
 }
 
+static float wrap_deg_180(float deg)
+{
+    double rad = (double)deg * (M_PI / 180.0);
+    return (float)(physics_wrap_angle(rad) * (180.0 / M_PI));
+}
+
+/* Grafica multi-curva (0..4 trayectorias) de theta(t) vs t = sum(dt) */
+static void draw_multi_traj_plot(struct nk_context *ctx, float height,
+                                 const Telemetry *tm, double dt,
+                                 const int show[4], int wrap_angles)
+{
+    nk_layout_row_dynamic(ctx, height, 1);
+    struct nk_rect bounds;
+    if (nk_widget(&bounds, ctx) == NK_WIDGET_INVALID) return;
+
+    struct nk_command_buffer *canvas = nk_window_get_canvas(ctx);
+    nk_fill_rect(canvas, bounds, 4.0f, nk_rgb(12, 16, 24));
+    nk_stroke_rect(canvas, bounds, 4.0f, 1.0f, nk_rgb(48, 62, 82));
+
+    float pad_l = 48.0f, pad_r = 10.0f, pad_t = 20.0f, pad_b = 18.0f;
+    float pw = bounds.w - pad_l - pad_r;
+    float ph = bounds.h - pad_t - pad_b;
+    if (pw < 20.0f || ph < 20.0f) return;
+
+    int active_count = 0;
+    for (int s = 0; s < 4; s++) {
+        if (show[s]) active_count++;
+    }
+
+    char title[160];
+    snprintf(title, sizeof(title),
+             "Trayectorias theta(t) vs t=sum(dt) [dt=%.4f s | %s | %d/4 activas]",
+             dt, wrap_angles ? "+-180 deg" : "Continuo deg", active_count);
+    nk_draw_text(canvas, nk_rect(bounds.x + 6, bounds.y + 2, bounds.w - 12, 16),
+                 title, (int)strlen(title), ctx->style.font,
+                 nk_rgba(0, 0, 0, 0), nk_rgb(190, 205, 225));
+
+    if (active_count == 0) {
+        const char *msg = "Ninguna trayectoria seleccionada (0/4) — activa al menos una arriba.";
+        nk_draw_text(canvas, nk_rect(bounds.x + 14, bounds.y + bounds.h * 0.48f, bounds.w - 28, 18),
+                     msg, (int)strlen(msg), ctx->style.font,
+                     nk_rgba(0, 0, 0, 0), nk_rgb(148, 163, 184));
+        return;
+    }
+
+    int count = tm->hist_count;
+    int cap   = TELEM_HIST_CAP;
+    int head  = tm->hist_head;
+    if (count < 2) {
+        const char *msg = "Avanza la simulacion (Play / +1 Paso) para trazar las trayectorias...";
+        nk_draw_text(canvas, nk_rect(bounds.x + 14, bounds.y + bounds.h * 0.48f, bounds.w - 28, 18),
+                     msg, (int)strlen(msg), ctx->style.font,
+                     nk_rgba(0, 0, 0, 0), nk_rgb(148, 163, 184));
+        return;
+    }
+
+    const float *series[4] = {
+        tm->hist_th1_deg,
+        tm->hist_th2_deg,
+        tm->hist_ref_th1_deg,
+        tm->hist_ref_th2_deg
+    };
+    const struct nk_color cols[4] = {
+        nk_rgb(56,  189, 248), /* 0: Azul (m1) */
+        nk_rgb(248, 113, 113), /* 1: Rojo (m2) */
+        nk_rgb(251, 191, 36),  /* 2: Gemelo 1 (ref m1) */
+        nk_rgb(192, 132, 252)  /* 3: Gemelo 2 (ref m2) */
+    };
+    const float thick[4] = {2.4f, 2.4f, 1.8f, 1.8f};
+
+    int start = (head - count + cap) % cap;
+    int last  = (start + count - 1) % cap;
+    float t_min = tm->hist_t[start];
+    float t_max = tm->hist_t[last];
+    float t_span = t_max - t_min;
+    int use_time_x = (t_span > 1e-6f);
+
+    /* Rango vertical Y */
+    float ymin = -180.0f;
+    float ymax =  180.0f;
+    if (!wrap_angles) {
+        int has_val = 0;
+        float lo = 0.0f, hi = 0.0f;
+        for (int s = 0; s < 4; s++) {
+            if (!show[s]) continue;
+            for (int i = 0; i < count; i++) {
+                float v = series[s][(start + i) % cap];
+                if (!isfinite(v)) continue;
+                if (!has_val) {
+                    lo = hi = v;
+                    has_val = 1;
+                } else {
+                    if (v < lo) lo = v;
+                    if (v > hi) hi = v;
+                }
+            }
+        }
+        if (!has_val) {
+            ymin = -10.0f;
+            ymax =  10.0f;
+        } else {
+            float sp = hi - lo;
+            if (sp < 10.0f) {
+                float mid = 0.5f * (lo + hi);
+                ymin = mid - 5.0f;
+                ymax = mid + 5.0f;
+            } else {
+                float margin = 0.10f * sp;
+                ymin = lo - margin;
+                ymax = hi + margin;
+            }
+        }
+    }
+    float yspan = ymax - ymin;
+    if (yspan < 1e-6f) yspan = 1.0f;
+
+    float x_left  = bounds.x + pad_l;
+    float x_right = bounds.x + pad_l + pw;
+    float y_top   = bounds.y + pad_t;
+    float y_bot   = bounds.y + pad_t + ph;
+
+    /* Rejilla horizontal + etiquetas Y */
+    for (int g = 0; g <= 4; g++) {
+        float frac = (float)g / 4.0f;
+        float gy = y_top + ph * frac;
+        nk_stroke_line(canvas, x_left, gy, x_right, gy, 1.0f, nk_rgb(24, 32, 46));
+        if (g == 0 || g == 2 || g == 4) {
+            float val = ymax - frac * yspan;
+            char ylbl[24];
+            snprintf(ylbl, sizeof(ylbl), "%.0f", val);
+            nk_draw_text(canvas, nk_rect(bounds.x + 2, gy - 7.0f, pad_l - 6.0f, 14.0f),
+                         ylbl, (int)strlen(ylbl), ctx->style.font,
+                         nk_rgba(0, 0, 0, 0), nk_rgb(130, 148, 170));
+        }
+    }
+
+    /* Rejilla vertical + etiquetas eje X (tiempo transcurrido t = sum dt) */
+    for (int g = 0; g <= 4; g++) {
+        float frac = (float)g / 4.0f;
+        float gx = x_left + pw * frac;
+        nk_stroke_line(canvas, gx, y_top, gx, y_bot, 1.0f, nk_rgb(24, 32, 46));
+    }
+    {
+        char xl0[24], xlm[24], xl1[24];
+        snprintf(xl0, sizeof(xl0), "%.1fs", t_min);
+        snprintf(xlm, sizeof(xlm), "%.1fs", 0.5f * (t_min + t_max));
+        snprintf(xl1, sizeof(xl1), "%.1fs", t_max);
+        nk_draw_text(canvas, nk_rect(x_left, y_bot + 2.0f, 52.0f, 14.0f),
+                     xl0, (int)strlen(xl0), ctx->style.font,
+                     nk_rgba(0, 0, 0, 0), nk_rgb(130, 148, 170));
+        nk_draw_text(canvas, nk_rect(x_left + pw * 0.5f - 22.0f, y_bot + 2.0f, 52.0f, 14.0f),
+                     xlm, (int)strlen(xlm), ctx->style.font,
+                     nk_rgba(0, 0, 0, 0), nk_rgb(130, 148, 170));
+        nk_draw_text(canvas, nk_rect(x_right - 44.0f, y_bot + 2.0f, 44.0f, 14.0f),
+                     xl1, (int)strlen(xl1), ctx->style.font,
+                     nk_rgba(0, 0, 0, 0), nk_rgb(130, 148, 170));
+    }
+
+    /* Linea de equilibrio 0 deg */
+    if (ymin <= 0.0f && ymax >= 0.0f) {
+        float y0 = y_top + ph * (1.0f - (0.0f - ymin) / yspan);
+        nk_stroke_line(canvas, x_left, y0, x_right, y0, 1.2f, nk_rgb(62, 78, 102));
+    }
+
+    /* Curvas seleccionadas: primero principal (solidas), encima gemelo (segmentadas) */
+    for (int s = 0; s < 4; s++) {
+        if (!show[s]) continue;
+        int is_twin = (s >= 2);
+        for (int i = 1; i < count; i++) {
+            /* Patron segmentado con fase desfasada para distinguir Gemelo 1 y Gemelo 2 */
+            if (is_twin) {
+                int phase = (s == 2) ? (i % 3) : ((i + 1) % 3);
+                if (phase == 0) continue;
+            }
+            int i0 = (start + i - 1) % cap;
+            int i1 = (start + i) % cap;
+            float v0 = series[s][i0];
+            float v1 = series[s][i1];
+            if (!isfinite(v0) || !isfinite(v1)) continue;
+
+            if (wrap_angles) {
+                v0 = wrap_deg_180(v0);
+                v1 = wrap_deg_180(v1);
+                /* Corte limpio de rama al cruzar +-180 deg (sin rayas verticales falsas) */
+                if (fabsf(v1 - v0) > 180.0f) continue;
+            }
+
+            if (v0 < ymin) v0 = ymin;
+            if (v0 > ymax) v0 = ymax;
+            if (v1 < ymin) v1 = ymin;
+            if (v1 > ymax) v1 = ymax;
+
+            float fx0 = use_time_x ? ((tm->hist_t[i0] - t_min) / t_span)
+                                   : ((float)(i - 1) / (float)(count - 1));
+            float fx1 = use_time_x ? ((tm->hist_t[i1] - t_min) / t_span)
+                                   : ((float)i       / (float)(count - 1));
+            if (fx0 < 0.0f) fx0 = 0.0f;
+            if (fx0 > 1.0f) fx0 = 1.0f;
+            if (fx1 < 0.0f) fx1 = 0.0f;
+            if (fx1 > 1.0f) fx1 = 1.0f;
+
+            float x0 = x_left + pw * fx0;
+            float x1 = x_left + pw * fx1;
+            float y0 = y_top  + ph * (1.0f - (v0 - ymin) / yspan);
+            float y1 = y_top  + ph * (1.0f - (v1 - ymin) / yspan);
+            nk_stroke_line(canvas, x0, y0, x1, y1, thick[s], cols[s]);
+        }
+    }
+}
+
 /* Grafica del espectro FFT con marcadores verticales exactos en f_minus y f_plus */
 static void draw_fft_plot(struct nk_context *ctx, float height, const ValidatorState *vs)
 {
@@ -449,7 +665,6 @@ void ui_build_nuklear(struct nk_context *ctx, AppState *app, int win_w, int win_
     int val_y   = telem_h;
     int val_h   = win_h - telem_h;
 
-    nk_flags panel_flags = NK_WINDOW_BORDER | NK_WINDOW_TITLE | NK_WINDOW_NO_SCROLLBAR;
     nk_flags scroll_flags = NK_WINDOW_BORDER | NK_WINDOW_TITLE;
 
     /* ------------------------------------------------------------------------
@@ -622,7 +837,7 @@ void ui_build_nuklear(struct nk_context *ctx, AppState *app, int win_w, int win_
      * 2. Panel Superior Derecho: Telemetria de Basura Numerica y Horizonte
      * ------------------------------------------------------------------------ */
     if (nk_begin(ctx, "Telemetria en Tiempo Real: Basura Numerica, Horizonte y Convergencia",
-                 nk_rect((float)right_x, 0, (float)right_w, (float)telem_h), panel_flags)) {
+                 nk_rect((float)right_x, 0, (float)right_w, (float)telem_h), scroll_flags)) {
 
         const Telemetry *tm = &app->telem;
         char line[160];
@@ -687,16 +902,86 @@ void ui_build_nuklear(struct nk_context *ctx, AppState *app, int win_w, int win_
             nk_label(ctx, line, NK_TEXT_LEFT);
         }
 
-        /* Grafica logaritmica en vivo de basura numerica acumulada */
-        float plot_h = (float)telem_h - 115.0f;
-        if (plot_h < 70.0f) plot_h = 70.0f;
-        draw_ring_plot(ctx, plot_h,
-                       tm->hist_log_err_E, tm->hist_count, tm->hist_head, TELEM_HIST_CAP,
-                       nk_rgb(52, 211, 153),
-                       tm->hist_log_err_traj, nk_rgb(56, 189, 248),
-                       -14.0f, 2.0f,
-                       1, -6.0f, nk_rgb(239, 68, 68),
-                       "log10 Basura Acumulada: Verde=|dE/E0|%% | Azul=|dTheta|(deg) | Roja=1e-6%%");
+        /* Selector de vista del grafico (U2): Trayectorias vs Basura log10 */
+        if (app->telem_plot_mode == 1) {
+            nk_layout_row_dynamic(ctx, 22, 5);
+            if (nk_button_label(ctx, "[Trayectorias]")) app->telem_plot_mode = 1;
+            if (nk_button_label(ctx, "Basura log10"))   app->telem_plot_mode = 0;
+            if (nk_button_label(ctx, app->traj_wrap_angles ? "Eje Y: +-180" : "Eje Y: Cont.")) {
+                app->traj_wrap_angles = !app->traj_wrap_angles;
+            }
+            if (nk_button_label(ctx, "Todas (4/4)")) {
+                for (int s = 0; s < 4; s++) app->traj_show[s] = 1;
+            }
+            if (nk_button_label(ctx, "Ninguna (0/4)")) {
+                for (int s = 0; s < 4; s++) app->traj_show[s] = 0;
+            }
+
+            /* 4 checkboxes individuales con color de su trayectoria y lectura actual */
+            const struct nk_color traj_cols[4] = {
+                nk_rgb(56,  189, 248), /* Azul (m1) */
+                nk_rgb(248, 113, 113), /* Rojo (m2) */
+                nk_rgb(251, 191, 36),  /* Gemelo 1 */
+                nk_rgb(192, 132, 252)  /* Gemelo 2 */
+            };
+            const char *traj_names[4] = {"Azul m1", "Rojo m2", "Gemelo 1", "Gemelo 2"};
+            float cur_vals[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+            if (tm->hist_count > 0) {
+                int last_idx = (tm->hist_head - 1 + TELEM_HIST_CAP) % TELEM_HIST_CAP;
+                cur_vals[0] = tm->hist_th1_deg[last_idx];
+                cur_vals[1] = tm->hist_th2_deg[last_idx];
+                cur_vals[2] = tm->hist_ref_th1_deg[last_idx];
+                cur_vals[3] = tm->hist_ref_th2_deg[last_idx];
+                if (app->traj_wrap_angles) {
+                    for (int s = 0; s < 4; s++) {
+                        if (isfinite(cur_vals[s])) cur_vals[s] = wrap_deg_180(cur_vals[s]);
+                    }
+                }
+            }
+
+            nk_layout_row_dynamic(ctx, 20, 4);
+            for (int s = 0; s < 4; s++) {
+                char cb_lbl[40];
+                if (isfinite(cur_vals[s])) {
+                    snprintf(cb_lbl, sizeof(cb_lbl), "%s (%.0f)", traj_names[s], cur_vals[s]);
+                } else {
+                    snprintf(cb_lbl, sizeof(cb_lbl), "%s (--)", traj_names[s]);
+                }
+                nk_style_push_color(ctx, &ctx->style.checkbox.text_normal, traj_cols[s]);
+                nk_style_push_color(ctx, &ctx->style.checkbox.text_hover,  traj_cols[s]);
+                nk_style_push_color(ctx, &ctx->style.checkbox.text_active, traj_cols[s]);
+                nk_style_push_style_item(ctx, &ctx->style.checkbox.cursor_normal,
+                                         nk_style_item_color(traj_cols[s]));
+                nk_style_push_style_item(ctx, &ctx->style.checkbox.cursor_hover,
+                                         nk_style_item_color(traj_cols[s]));
+                nk_checkbox_label(ctx, cb_lbl, &app->traj_show[s]);
+                nk_style_pop_style_item(ctx);
+                nk_style_pop_style_item(ctx);
+                nk_style_pop_color(ctx);
+                nk_style_pop_color(ctx);
+                nk_style_pop_color(ctx);
+            }
+
+            float plot_h = (float)telem_h - 170.0f;
+            if (plot_h < 105.0f) plot_h = 105.0f;
+            draw_multi_traj_plot(ctx, plot_h, tm, app->dt,
+                                 app->traj_show, app->traj_wrap_angles);
+        } else {
+            nk_layout_row_dynamic(ctx, 22, 2);
+            if (nk_button_label(ctx, "Trayectorias")) app->telem_plot_mode = 1;
+            if (nk_button_label(ctx, "[Basura log10]")) app->telem_plot_mode = 0;
+
+            /* Grafica logaritmica en vivo de basura numerica acumulada */
+            float plot_h = (float)telem_h - 142.0f;
+            if (plot_h < 80.0f) plot_h = 80.0f;
+            draw_ring_plot(ctx, plot_h,
+                           tm->hist_log_err_E, tm->hist_count, tm->hist_head, TELEM_HIST_CAP,
+                           nk_rgb(52, 211, 153),
+                           tm->hist_log_err_traj, nk_rgb(56, 189, 248),
+                           -14.0f, 2.0f,
+                           1, -6.0f, nk_rgb(239, 68, 68),
+                           "log10 Basura Acumulada: Verde=|dE/E0|%% | Azul=|dTheta|(deg) | Roja=1e-6%%");
+        }
     }
     nk_end(ctx);
 

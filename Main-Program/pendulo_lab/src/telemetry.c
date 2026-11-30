@@ -2,8 +2,9 @@
 #include <math.h>
 #include <string.h>
 
-static void push_history(Telemetry *tm)
+static void push_history(Telemetry *tm, const Estado *s_now, const Parametros *p)
 {
+    const double rad2deg = 180.0 / M_PI;
     int idx = tm->hist_head;
     tm->hist_t[idx] = (float)tm->t;
     tm->hist_E[idx] = (float)tm->E_now;
@@ -14,6 +15,26 @@ static void push_history(Telemetry *tm)
     double tr_clamped = (tm->traj_err_deg > 1e-12) ? tm->traj_err_deg : 1e-12;
     tm->hist_log_err_E[idx]    = (float)log10(e_clamped);
     tm->hist_log_err_traj[idx] = (float)log10(tr_clamped);
+
+    if (s_now && physics_estado_finito(s_now)) {
+        double th1 = s_now->y[0] * rad2deg;
+        double th2 = (p && p->joint2_locked) ? th1 : (s_now->y[2] * rad2deg);
+        tm->hist_th1_deg[idx] = (float)th1;
+        tm->hist_th2_deg[idx] = (float)th2;
+    } else {
+        tm->hist_th1_deg[idx] = (float)NAN;
+        tm->hist_th2_deg[idx] = (float)NAN;
+    }
+
+    if (physics_estado_finito(&tm->y_ref)) {
+        double rth1 = tm->y_ref.y[0] * rad2deg;
+        double rth2 = (p && p->joint2_locked) ? rth1 : (tm->y_ref.y[2] * rad2deg);
+        tm->hist_ref_th1_deg[idx] = (float)rth1;
+        tm->hist_ref_th2_deg[idx] = (float)rth2;
+    } else {
+        tm->hist_ref_th1_deg[idx] = (float)NAN;
+        tm->hist_ref_th2_deg[idx] = (float)NAN;
+    }
 
     tm->hist_head = (tm->hist_head + 1) % TELEM_HIST_CAP;
     if (tm->hist_count < TELEM_HIST_CAP) {
@@ -65,7 +86,7 @@ void telemetry_init(Telemetry *tm, const Estado *s0, const Parametros *p)
     tm->health         = HEALTH_RELIABLE;
     tm->sample_period  = 0.02;
 
-    push_history(tm);
+    push_history(tm, s0, p);
 }
 
 void telemetry_update(Telemetry *tm, const Estado *s_now, double dt,
@@ -207,7 +228,7 @@ void telemetry_update(Telemetry *tm, const Estado *s_now, double dt,
     tm->sample_accum += dt;
     if (tm->sample_accum >= tm->sample_period - 1e-12) {
         tm->sample_accum -= tm->sample_period;
-        push_history(tm);
+        push_history(tm, s_now, p);
     }
 }
 

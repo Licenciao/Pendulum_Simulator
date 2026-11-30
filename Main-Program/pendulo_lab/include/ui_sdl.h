@@ -37,6 +37,9 @@ typedef struct {
     Telemetry      telem;
     ValidatorState validator;
     int            active_val_tab;   /* 0 = V1 Energia, 1 = V2 Casos Limite, 2 = V3 Reversibilidad */
+    int            telem_plot_mode;  /* 0 = Basura log10, 1 = Trayectorias vs t (sum dt) */
+    int            traj_show[4];     /* [0]=Azul m1, [1]=Rojo m2, [2]=Gemelo 1, [3]=Gemelo 2 */
+    int            traj_wrap_angles; /* 1 = Envuelto [-180, 180] deg, 0 = Continuo */
 
     /* Estela fisica (en metros) para redibujo limpio ante cambios de tamano */
     double         trail_x[TRAIL_CAP];

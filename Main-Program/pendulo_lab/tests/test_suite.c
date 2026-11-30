@@ -347,6 +347,82 @@ static void test_ood_and_edge_cases(void)
     }
 }
 
+static void test_trajectory_history_buffers(void)
+{
+    printf("\n=== TEST 6: Buffers de 4 Trayectorias (Azul, Rojo, Gemelo 1 y Gemelo 2) ===\n");
+
+    /* 6a. Sincronia en t=0 y consistencia con traj_err_deg tras evolucion con Euler */
+    {
+        Parametros p = default_params();
+        Estado s = {{120.0 * M_PI / 180.0, 0.0, -10.0 * M_PI / 180.0, 0.0}};
+        Telemetry tm;
+        telemetry_init(&tm, &s, &p);
+
+        int init_ok = (tm.hist_count == 1) &&
+                      (fabsf(tm.hist_th1_deg[0] - 120.0f) < 1e-3f) &&
+                      (fabsf(tm.hist_th2_deg[0] - (-10.0f)) < 1e-3f) &&
+                      (fabsf(tm.hist_ref_th1_deg[0] - 120.0f) < 1e-3f) &&
+                      (fabsf(tm.hist_ref_th2_deg[0] - (-10.0f)) < 1e-3f);
+        CHECK(init_ok, "t=0 sincronizado en los 4 buffers: (%.1f, %.1f) vs gemelo (%.1f, %.1f) deg",
+              tm.hist_th1_deg[0], tm.hist_th2_deg[0],
+              tm.hist_ref_th1_deg[0], tm.hist_ref_th2_deg[0]);
+
+        const double dt = 0.002;
+        for (int i = 0; i < 1000; i++) { /* 2.0 s exactos (multiplo de sample_period=0.02) */
+            StepDiagnostics d;
+            integrator_step(&s, dt, &p, INTEG_EULER, &d);
+            telemetry_update(&tm, &s, dt, &p, INTEG_EULER, &d);
+        }
+
+        int last = (tm.hist_head - 1 + TELEM_HIST_CAP) % TELEM_HIST_CAP;
+        float d1 = fabsf(tm.hist_th1_deg[last] - tm.hist_ref_th1_deg[last]);
+        float d2 = fabsf(tm.hist_th2_deg[last] - tm.hist_ref_th2_deg[last]);
+        float dmax = (d1 > d2) ? d1 : d2;
+        int finite_ok = isfinite(tm.hist_th1_deg[last]) && isfinite(tm.hist_th2_deg[last]) &&
+                        isfinite(tm.hist_ref_th1_deg[last]) && isfinite(tm.hist_ref_th2_deg[last]);
+        CHECK(finite_ok && tm.hist_count == 101 &&
+              fabs((double)dmax - tm.traj_err_deg) < 1e-3 && dmax > 0.1f,
+              "Divergencia Euler 2s consistente: max|hist-ref|=%.3f deg vs traj_err_deg=%.3f deg",
+              dmax, tm.traj_err_deg);
+    }
+
+    /* 6b. Invariante joint2_locked: masa 2 igual a masa 1 en principal y gemelo */
+    {
+        Parametros p = default_params();
+        p.joint2_locked = 1;
+        Estado s = {{45.0 * M_PI / 180.0, 0.0, 45.0 * M_PI / 180.0, 0.0}};
+        Telemetry tm;
+        telemetry_init(&tm, &s, &p);
+        for (int i = 0; i < 200; i++) {
+            StepDiagnostics d;
+            integrator_step(&s, 0.002, &p, INTEG_GL_IRK4, &d);
+            telemetry_update(&tm, &s, 0.002, &p, INTEG_GL_IRK4, &d);
+        }
+        int last = (tm.hist_head - 1 + TELEM_HIST_CAP) % TELEM_HIST_CAP;
+        CHECK(fabsf(tm.hist_th1_deg[last] - tm.hist_th2_deg[last]) < 1e-5f &&
+              fabsf(tm.hist_ref_th1_deg[last] - tm.hist_ref_th2_deg[last]) < 1e-5f,
+              "joint2_locked mantiene th2==th1 en principal (%.2f) y gemelo (%.2f) deg",
+              tm.hist_th2_deg[last], tm.hist_ref_th2_deg[last]);
+    }
+
+    /* 6c. Reposo exacto (E0=0): los 4 buffers permanecen en 0 sin NaN */
+    {
+        Parametros p = default_params();
+        Estado s = {{0.0, 0.0, 0.0, 0.0}};
+        Telemetry tm;
+        telemetry_init(&tm, &s, &p);
+        for (int i = 0; i < 100; i++) {
+            StepDiagnostics d;
+            integrator_step(&s, 0.002, &p, INTEG_GL_IRK4, &d);
+            telemetry_update(&tm, &s, 0.002, &p, INTEG_GL_IRK4, &d);
+        }
+        int last = (tm.hist_head - 1 + TELEM_HIST_CAP) % TELEM_HIST_CAP;
+        CHECK(tm.hist_th1_deg[last] == 0.0f && tm.hist_th2_deg[last] == 0.0f &&
+              tm.hist_ref_th1_deg[last] == 0.0f && tm.hist_ref_th2_deg[last] == 0.0f,
+              "Reposo exacto (E0=0): los 4 buffers de trayectoria permanecen en 0.0 deg");
+    }
+}
+
 int main(void)
 {
     printf("=============================================================\n");
@@ -360,6 +436,7 @@ int main(void)
     test_v3_time_reversibility();
     test_telemetry_lyapunov_and_convergence();
     test_ood_and_edge_cases();
+    test_trajectory_history_buffers();
 
     printf("\n=============================================================\n");
     printf(" RESUMEN F2-A: %d PASS | %d FAIL\n", g_pass, g_fail);

@@ -77,6 +77,10 @@ typedef struct {
     float  hist_V[TELEM_HIST_CAP];
     float  hist_log_err_E[TELEM_HIST_CAP];    /* log10(max(err_pct, 1e-16)) */
     float  hist_log_err_traj[TELEM_HIST_CAP]; /* log10(max(traj_deg, 1e-12)) */
+    float  hist_th1_deg[TELEM_HIST_CAP];      /* Pendulo azul (masa 1, deg continuos) */
+    float  hist_th2_deg[TELEM_HIST_CAP];      /* Pendulo rojo (masa 2, deg continuos) */
+    float  hist_ref_th1_deg[TELEM_HIST_CAP];  /* Gemelo dt/2 (masa 1, deg continuos) */
+    float  hist_ref_th2_deg[TELEM_HIST_CAP];  /* Gemelo dt/2 (masa 2, deg continuos) */
     int    hist_count;
     int    hist_head;
 } Telemetry;
