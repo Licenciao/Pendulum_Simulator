@@ -9,7 +9,7 @@ Colección de simuladores interactivos escritos en C y Python para observar cóm
 - [Qué muestran los medidores y gráficas en tiempo real](#qué-muestran-los-medidores-y-gráficas-en-tiempo-real)
 - [Pruebas físicas en vivo y verificación automática](#pruebas-físicas-en-vivo-y-verificación-automática)
 - [Cómo se ve en acción](#cómo-se-ve-en-acción)
-- [Ecuaciones utilizadas](#ecuaciones-utilizadas)
+- [Cómo funciona la física y el cálculo](#cómo-funciona-la-física-y-el-cálculo)
 - [Otros simuladores y material de apoyo](#otros-simuladores-y-material-de-apoyo)
 - [Cómo instalar y ejecutar](#cómo-instalar-y-ejecutar)
 
@@ -64,15 +64,15 @@ En la barra superior del péndulo aparece el reloj de la simulación, el método
 El panel superior derecho desglosa esos datos en vivo:
 
 - **Desviación o balance de energía:**
-  - Sin fricción, mide qué tanto se aleja la energía total actual respecto a la energía con la que empezó. El límite estricto está fijado en `0.000001%` ($10^{-6}\%$).
+  - Sin fricción, mide qué tanto se aleja la energía total actual respecto a la energía con la que empezó. El límite estricto está fijado en `0.000001%` (una millonésima por ciento).
   - Con fricción, suma la energía que le queda al péndulo más la energía que se convirtió en calor por el roce y comprueba que siga igualando la energía inicial.
 - **Diferencia de trayectoria frente al gemelo:** indica cuántos grados separan al péndulo principal del gemelo de paso fino, y marca el segundo exacto en que esa brecha supera `1°`.
-- **Nivel de caos (exponente de Lyapunov):** corre una tercera copia invisible del péndulo desplazada una milmillonésima de radián al inicio ($10^{-9}$) y mide qué tan rápido se aleja. Cuando el valor supera `0.05 s^-1` marca el movimiento como `CAOTICO` y calcula cuántos segundos aproximados durará la predicción antes de divergir; de lo contrario lo marca como `REGULAR`.
+- **Nivel de caos (exponente de Lyapunov):** corre una tercera copia invisible del péndulo desplazada una milmillonésima de radián al inicio y mide qué tan rápido se aleja. Cuando el valor supera `0.05` por segundo marca el movimiento como `CAOTICO` y calcula cuántos segundos aproximados durará la predicción antes de divergir; de lo contrario lo marca como `REGULAR`.
 - **Desglose de energía:** muestra en Joules la energía total (`E`), la de movimiento (`T`), la de altura (`V`) y la perdida por fricción (`Q_dis`).
 - **Tiempo de frenado (solo con fricción):** mide cuántos segundos tarda el péndulo en asentarse abajo. Para no confundirse con un paso fugaz por el centro, exige que ambos ángulos se mantengan a menos de `0.5°` de la vertical y con menos del `0.01%` de energía restante durante un segundo completo seguido.
 - **Dos vistas de gráfica intercambiables:**
   1. **Trayectorias:** dibuja hasta cuatro curvas al mismo tiempo (`Azul m1`, `Rojo m2`, `Gemelo 1` y `Gemelo 2`) frente al tiempo transcurrido. Cada línea tiene su propia casilla para encenderla o apagarla, botones rápidos para activar `Todas (4/4)` o `Ninguna (0/4)`, y un botón para alternar el eje vertical entre ángulos envueltos de `-180°` a `+180°` o ángulos continuos sin saltos.
-  2. **Basura log10:** grafica el error de energía (verde) y la diferencia de trayectoria (azul) en escala de potencias de 10, junto a una línea roja horizontal que marca el límite de $10^{-6}\%$.
+  2. **Basura log10:** grafica el error de energía (verde) y la diferencia de trayectoria (azul) en escala de potencias de 10, junto a una línea roja horizontal que marca el límite de `0.000001%`.
 
 ---
 
@@ -80,7 +80,7 @@ El panel superior derecho desglosa esos datos en vivo:
 
 El panel inferior derecho ofrece tres pestañas para comprobar que el simulador respeta leyes conocidas de la física (todas corren sin fricción):
 
-1. **Conservación de energía (`1. Conservacion E(t)`):** suelta el péndulo desde `120°` y `-10°` y grafica la energía total en amarillo frente a la energía de movimiento en azul, sobre una línea verde horizontal que marca la energía inicial. Abajo muestra el error frente al límite rojo de $10^{-6}\%$. Trae botones directos para comparar tu configuración actual contra **Euler** (que falla al instante), **RK4** (`dt = 0.001 s`) y **Gauss-Legendre** (`dt = 0.002 s`).
+1. **Conservación de energía (`1. Conservacion E(t)`):** suelta el péndulo desde `120°` y `-10°` y grafica la energía total en amarillo frente a la energía de movimiento en azul, sobre una línea verde horizontal que marca la energía inicial. Abajo muestra el error frente al límite rojo de `0.000001%`. Trae botones directos para comparar tu configuración actual contra **Euler** (que falla al instante), **RK4** (`dt = 0.001 s`) y **Gauss-Legendre** (`dt = 0.002 s`).
 2. **Casos límite (`2. Casos Limite`):** comprueba que el modelo del péndulo doble reproduce casos más simples cuya respuesta exacta se conoce:
    - `2a: <5 deg + FFT`: suelta el péndulo en `3°` y `0°`, analiza los ritmos de oscilación presentes en el movimiento y dibuja su espectro de frecuencias comparado con dos líneas verdes que marcan las dos frecuencias exactas teóricas.
    - `2b: m2 -> 0`: pone la masa inferior en cero exacto y cronometra los cruces por el centro para comprobar que el brazo superior oscila con el mismo período que un péndulo simple.
@@ -119,145 +119,71 @@ Con Euler al mismo paso (`0.002 s`), en solo `2.76 s` la energía ya se desvió 
 
 ---
 
-## Ecuaciones utilizadas
+## Cómo funciona la física y el cálculo
 
-En todos los modelos planos los ángulos $\theta_1$ y $\theta_2$ se miden desde la vertical hacia abajo (cero significa colgando recto), $\dot{\theta}_1, \dot{\theta}_2$ son sus velocidades de giro y $\ddot{\theta}_1, \ddot{\theta}_2$ son sus aceleraciones.
+En todos los simuladores planos los ángulos se miden desde la vertical hacia abajo (cero grados significa que el brazo cuelga recto). A partir del ángulo y el largo de cada brazo, el programa ubica primero la masa superior desde el punto fijo y luego suma el desplazamiento del segundo brazo para dibujar la masa inferior.
 
-### 1. Posición de las masas en el plano
+Si quieres consultar el desarrollo matemático completo con todas las derivaciones paso a paso, está reunido en `docs/Guia_Matematica_Pendulo_Lab.pdf`. Aquí se explica la esencia de lo que calcula el software en palabras claras.
 
-Para dibujar el péndulo a partir de los ángulos de cada brazo (con largos $l_1, l_2$):
+### 1. Cómo se mueve el péndulo doble
 
-$$x_1 = l_1 \sin\theta_1, \qquad y_1 = -l_1 \cos\theta_1$$
+En cada instante el programa calcula qué tan rápido se acelera cada brazo combinando tres efectos que actúan al mismo tiempo:
 
-$$x_2 = x_1 + l_2 \sin\theta_2, \qquad y_2 = y_1 - l_2 \cos\theta_2$$
+- **El peso de las masas:** la gravedad jala ambos brazos hacia abajo y busca devolverlos al punto más bajo.
+- **El tirón mutuo entre brazos:** cuando el brazo inferior gira rápido, jala y sacude al brazo superior; a su vez, el movimiento del brazo superior arrastra la base del inferior. Ese ida y vuelta constante es lo que hace que el movimiento sea tan sensible y difícil de predecir.
+- **La fricción en las uniones:** si `b1` o `b2` son mayores que cero, cada articulación aplica un freno proporcional a qué tan rápido está girando ese brazo.
 
-### 2. Movimiento del péndulo doble
+En **Péndulo Doble Lab**, las cuentas internas están despejadas de forma especial para no dividir nunca entre la masa inferior (`m2`). Gracias a eso puedes bajar `m2` hasta cero exacto y observar cómo el brazo superior se comporta como un péndulo simple sin que el programa genere errores.
 
-Con $\Delta = \theta_1 - \theta_2$ (la diferencia de ángulo entre ambos brazos), gravedad $g$, masas $m_1, m_2$ y fricción en las uniones $b_1, b_2$:
+Cuando activas la casilla **Bloquear 2a articulación**, ambos brazos quedan alineados formando una sola barra rígida con las dos masas pegadas a ella: el programa suma el peso y la resistencia al giro de ambas masas y las mueve como un único péndulo compuesto.
 
-**Forma acoplada clásica** (usada en `pendulo_doble_c.c` y `pendulo_doble.py`), donde los tirones de un brazo afectan directamente al otro:
+### 2. Energía y balance con fricción
 
-$$(m_1 + m_2) l_1^2 \ddot{\theta}_1 + m_2 l_1 l_2 \cos\Delta\,\ddot{\theta}_2 = -m_2 l_1 l_2 \sin\Delta\,\dot{\theta}_2^2 - (m_1 + m_2) g l_1 \sin\theta_1 - b_1 \dot{\theta}_1$$
+El simulador vigila en cada paso la relación más importante de la mecánica:
 
-$$m_2 l_1 l_2 \cos\Delta\,\ddot{\theta}_1 + m_2 l_2^2 \ddot{\theta}_2 = m_2 l_1 l_2 \sin\Delta\,\dot{\theta}_1^2 - m_2 g l_2 \sin\theta_2 - b_2 \dot{\theta}_2$$
+$$E_{\text{total}} = E_{\text{movimiento}} + E_{\text{altura}}$$
 
-**Forma despejada sin división entre $m_2$** (usada en `pendulo_lab`), que permite bajar la masa inferior hasta $m_2 = 0$ sin que aparezcan divisiones por cero. Llamando $D = m_1 + m_2 \sin^2\Delta$ (siempre positivo mientras $m_1 > 0$):
+- **Energía de movimiento:** depende de las masas, los largos, qué tan rápido gira cada brazo y cómo se acompañan o se oponen sus giros en ese instante.
+- **Energía de altura:** vale cero cuando ambos brazos cuelgan completamente abajo y crece a medida que suben. Internamente se calcula con una identidad equivalente al seno del ángulo medio para no perder precisión cuando el péndulo apenas se inclina.
+- **Pérdida por fricción:** cuando hay roce, cada unión convierte parte del movimiento en calor a un ritmo proporcional al cuadrado de su velocidad de giro.
 
-$$\ddot{\theta}_1 = \frac{-m_2 l_2 \dot{\theta}_2^2 \sin\Delta - m_2 l_1 \dot{\theta}_1^2 \sin\Delta \cos\Delta - (m_1 + m_2) g \sin\theta_1 + m_2 g \sin\theta_2 \cos\Delta - \frac{b_1 \dot{\theta}_1}{l_1} + \frac{b_2 \dot{\theta}_2 \cos\Delta}{l_2}}{l_1 D}$$
+Sin fricción, la energía total debería mantenerse clavada en la energía inicial. Con fricción, la energía que queda en el péndulo más el calor acumulado por el roce debe seguir igualando a la energía inicial. El porcentaje de error que muestra el panel mide justamente qué tanto se desvía esa cuenta respecto al valor de partida (y si el péndulo arranca quieto abajo con energía cero, usa una escala física fija de referencia para evitar divisiones entre cero).
 
-$$\ddot{\theta}_2 = \frac{l_1 \dot{\theta}_1^2 \sin\Delta - g \sin\theta_2 - l_1 \ddot{\theta}_1 \cos\Delta}{l_2} - \frac{b_2 \dot{\theta}_2}{m_2 l_2^2}$$
+### 3. Cómo avanzan los tres métodos en el tiempo
 
-Cuando $m_2 = 0$, la fricción de la segunda masa no actúa y el último término se omite.
+Una computadora no puede calcular el tiempo de forma continua; lo corta en rebanadas muy pequeñas (`dt`) y actualiza posiciones y velocidades paso a paso siguiendo esta idea base:
 
-**Cuando se bloquea la segunda articulación** ($\theta_2 = \theta_1$ y $\dot{\theta}_2 = \dot{\theta}_1$), los dos brazos se mueven como una sola barra rígida de largo total $l_{12} = l_1 + l_2$:
+$$\text{Estado siguiente} = \text{Estado actual} + (\text{ritmo de cambio} \times \text{paso de tiempo})$$
 
-$$\ddot{\theta}_1 = \ddot{\theta}_2 = \frac{-g\left(m_1 l_1 + m_2 l_{12}\right)\sin\theta_1 - (b_1 + b_2)\dot{\theta}_1}{m_1 l_1^2 + m_2 l_{12}^2}$$
+La diferencia entre los tres métodos está en qué tan bien estiman ese ritmo de cambio dentro de cada rebanada:
 
-### 3. Energía y pérdida por fricción
+- **Euler:** mira solo la velocidad y aceleración al inicio del paso y da el salto recto hacia adelante. Es muy rápido de calcular, pero el error crece casi de inmediato y termina inyectando energía falsa al péndulo.
+- **Runge-Kutta de 4 pasos (RK4):** prueba el movimiento en cuatro puntos dentro del mismo paso (al inicio, dos veces a la mitad y una al final) y calcula un promedio ponderado dando más peso a los puntos del centro. Así logra una trayectoria mucho más fiel.
+- **Gauss-Legendre de 2 etapas:** en lugar de avanzar a ciegas hacia adelante, busca dos puntos intermedios que sean coherentes consigo mismos mediante un pequeño ajuste repetitivo hasta que las cifras casi no cambian (si hace falta, parte el paso a la mitad). Cuando no hay fricción y ambos brazos están libres, trabaja directamente con los ángulos y los momentos de giro; eso le permite conservar la energía prácticamente intacta durante mucho tiempo y recorrer el movimiento hacia atrás casi sin error.
 
-La energía de movimiento ($T$) reúne el giro de ambos brazos y el empuje mutuo entre ellos:
+Además, si el segundo brazo es muy corto respecto al primero y la unión está libre, el péndulo inferior oscila mucho más rápido que el superior; en ese caso el programa detecta automáticamente esa rigidez y divide cada paso en varios subpasos internos (hasta 200) para mantener la estabilidad.
 
-$$T = \frac{1}{2}(m_1 + m_2) l_1^2 \dot{\theta}_1^2 + \frac{1}{2} m_2 l_2^2 \dot{\theta}_2^2 + m_2 l_1 l_2 \dot{\theta}_1 \dot{\theta}_2 \cos(\theta_1 - \theta_2)$$
+### 4. Cómo trabajan el medidor de caos y las pruebas físicas
 
-La energía de altura ($V$) se mide desde el punto más bajo posible, donde vale cero. Se escribe con $\sin^2(\theta/2)$ en lugar de $1 - \cos\theta$ porque matemáticamente vale lo mismo pero evita pérdidas de precisión en la computadora cuando los ángulos son muy pequeños:
+- **Ritmo de caos y horizonte de predicción:** el simulador corre en silencio una copia sombra que arranca separada una milmillonésima de radián del péndulo principal. Cada veinteavo de segundo mide cuánto se estiró esa distancia, registra su crecimiento promedio y vuelve a acercar la copia a la distancia inicial en la misma dirección. Si ese ritmo promedio es positivo y sostenido, el sistema es caótico y con ese mismo número estima cuántos segundos pasarán antes de que una diferencia mínima se vuelva mayor a `1°`.
+- **Frecuencias en ángulos pequeños (`2a`):** cuando el péndulo se suelta a menos de `5°`, el caos desaparece y el movimiento se comporta como la mezcla de dos ritmos limpios de vaivén (uno lento con ambos brazos yendo juntos y otro rápido con los brazos en direcciones opuestas). El programa analiza los ángulos grabados para descubrir qué frecuencias aparecen realmente en la simulación y las compara contra las dos frecuencias exactas que predice la teoría para esas masas y largos.
+- **Período en casos límite (`2b` y `2c`):** para un péndulo simple de ángulos pequeños, el tiempo que tarda un vaivén completo depende solo de su largo `L` y de la gravedad `g`:
 
-$$V = 2(m_1 + m_2) g l_1 \sin^2\!\left(\frac{\theta_1}{2}\right) + 2 m_2 g l_2 \sin^2\!\left(\frac{\theta_2}{2}\right)$$
+$$T = 2\pi\sqrt{\frac{L}{g}}$$
 
-La energía mecánica total es $E = T + V$. Si hay fricción, la energía que se pierde por segundo y su acumulado son:
+  El programa cronometra cada cruce ascendente por el centro y compara ese tiempo contra la fórmula ideal y también contra el período exacto ajustado a la amplitud inicial (calculado con promedios sucesivos entre la media aritmética y la geométrica). Cuando la segunda articulación está bloqueada, reemplaza `L` por el largo equivalente de la barra rígida con las dos masas.
+- **Reversibilidad temporal (`V3`):** al invertir el signo de ambas velocidades tras un tramo sin fricción y correr la misma cantidad exacta de pasos, la trayectoria de vuelta debería calcar la de ida. Al terminar, el programa mide la distancia total entre los ángulos finales y los iniciales, y comprueba que las velocidades hayan quedado exactamente opuestas a las de partida.
 
-$$P_{\text{dis}} = b_1 \dot{\theta}_1^2 + b_2 \dot{\theta}_2^2, \qquad Q_{\text{dis}}(t) = \int_0^t P_{\text{dis}}\,d\tau$$
+### 5. Qué modelan los demás simuladores del repositorio
 
-El porcentaje de desviación que vigila el simulador es:
+- **Cadena de N brazos rígidos (`pendulo_n_c.c`):** extiende la misma lógica del péndulo doble a una cadena de hasta 300 varillas rígidas conectadas una tras otra. En cada paso suma el peso que cuelga debajo de cada articulación, resuelve todas las aceleraciones acopladas de golpe y avanza con Runge-Kutta de 4 pasos.
+- **Péndulo doble elástico de seda de araña (`pendulo_doble_elastico_c.c`):** sustituye las barras rígidas por hilos elásticos con las propiedades de la seda de araña (muy resistente y algo flexible) y sigue directamente la posición horizontal y vertical de cada masa usando fuerza igual a masa por aceleración. Cada hilo solo jala cuando se estira más allá de su largo natural (si se acorta, se afloja como una cuerda), frena ligeramente sus vibraciones internas y tiene una tensión máxima de ruptura que depende de la resistencia del material y su grosor:
 
-$$\text{Error}(\%) = \frac{|E_{\text{control}}(t) - E_0|}{E_{\text{ref}}} \times 100$$
+$$T_{\max} = \sigma_{\max} \cdot A$$
 
-donde $E_{\text{control}} = E(t)$ si no hay fricción, o $E_{\text{control}} = E(t) + Q_{\text{dis}}(t)$ si hay fricción. Como referencia $E_{\text{ref}}$ se toma la energía inicial $E_0$, salvo si el péndulo parte completamente inmóvil abajo ($E_0 = 0$), caso en que se usa la escala $(m_1 + m_2) g l_1 + m_2 g l_2$ para no dividir entre cero.
-
-### 4. Forma con momentos (para Gauss-Legendre sin fricción)
-
-Cuando no hay fricción, ambas masas están presentes y la segunda unión está libre, el método Gauss-Legendre trabaja con los ángulos $(\theta_1, \theta_2)$ y los momentos de giro $(p_1, p_2)$ para conservar la energía a largo plazo:
-
-$$p_1 = (m_1 + m_2) l_1^2 \dot{\theta}_1 + m_2 l_1 l_2 \dot{\theta}_2 \cos\Delta, \qquad p_2 = m_2 l_1 l_2 \dot{\theta}_1 \cos\Delta + m_2 l_2^2 \dot{\theta}_2$$
-
-A partir de $p_1$ y $p_2$ se recuperan las velocidades (con $D = m_1 + m_2 \sin^2\Delta$):
-
-$$\dot{\theta}_1 = \frac{l_2 p_1 - l_1 p_2 \cos\Delta}{l_1^2 l_2 D}, \qquad \dot{\theta}_2 = \frac{-m_2 l_2 p_1 \cos\Delta + (m_1 + m_2) l_1 p_2}{m_2 l_1 l_2^2 D}$$
-
-Y el ritmo al que cambian esos momentos en cada instante (llamando $C = m_2 l_1 l_2 \dot{\theta}_1 \dot{\theta}_2 \sin\Delta$) es:
-
-$$\dot{p}_1 = -C - (m_1 + m_2) g l_1 \sin\theta_1 - b_1 \dot{\theta}_1, \qquad \dot{p}_2 = C - m_2 g l_2 \sin\theta_2 - b_2 \dot{\theta}_2$$
-
-### 5. Los tres métodos para avanzar paso a paso
-
-Si llamamos $y_n$ al estado completo del péndulo en un instante y $f(y)$ a las reglas que dicen qué tan rápido cambia ese estado:
-
-- **Euler:**
-
-$$y_{n+1} = y_n + \Delta t \, f(y_n)$$
-
-- **Runge-Kutta de 4 pasos (RK4):**
-
-$$k_1 = f(y_n), \quad k_2 = f\!\left(y_n + \frac{\Delta t}{2} k_1\right), \quad k_3 = f\!\left(y_n + \frac{\Delta t}{2} k_2\right), \quad k_4 = f(y_n + \Delta t\,k_3)$$
-
-$$y_{n+1} = y_n + \frac{\Delta t}{6}(k_1 + 2k_2 + 2k_3 + k_4)$$
-
-- **Gauss-Legendre de 2 etapas (orden 4):** calcula dos estados intermedios $Y_1$ y $Y_2$ que dependen de sí mismos, afinando $k_1$ y $k_2$ en un pequeño bucle hasta que casi no cambien (y dividiendo el paso a la mitad si hace falta):
-
-$$Y_1 = y_n + \Delta t(a_{11} k_1 + a_{12} k_2), \qquad Y_2 = y_n + \Delta t(a_{21} k_1 + a_{22} k_2)$$
-
-$$k_1 = f(Y_1), \qquad k_2 = f(Y_2), \qquad y_{n+1} = y_n + \frac{\Delta t}{2}(k_1 + k_2)$$
-
-con los pesos fijos $a_{11} = a_{22} = \frac{1}{4}$, $a_{12} = \frac{1}{4} - \frac{\sqrt{3}}{6}$ y $a_{21} = \frac{1}{4} + \frac{\sqrt{3}}{6}$.
-
-Además, cuando la segunda unión está libre y algún brazo es muy corto, si el paso elegido supera $0.05\sqrt{l_{\min}/g}$, el programa divide automáticamente ese paso en varios subpasos más pequeños (hasta 200) para mantener la estabilidad.
-
-### 6. Fórmulas de los medidores y las pruebas físicas
-
-- **Ritmo de caos (exponente de Lyapunov) y horizonte estimado:** cada $0.05\text{ s}$ se mide la distancia $d_k$ entre el péndulo y su copia sombra (que empezó separada por $\delta_0 = 10^{-9}$) y luego se vuelve a acercar a $\delta_0$ en la misma dirección:
-
-$$\lambda_{\max} = \frac{1}{t} \sum_k \ln\!\left(\frac{d_k}{\delta_0}\right), \qquad t_{\text{Lyap}} = \frac{1}{\lambda_{\max}} \ln\!\left(\frac{\tau}{\varepsilon_0}\right)$$
-
-donde $\tau$ equivale a `1°` en radianes y $\varepsilon_0$ es la pequeña diferencia inicial medida contra el gemelo.
-
-- **Frecuencias naturales en ángulos pequeños (prueba `2a`):** cuando el péndulo apenas se separa de la vertical, su movimiento combina dos ritmos exactos:
-
-$$f_{\pm} = \frac{1}{2\pi}\sqrt{\frac{g\left[(m_1 + m_2)(l_1 + l_2) \pm \sqrt{(m_1 + m_2)^2(l_1 + l_2)^2 - 4 m_1 (m_1 + m_2) l_1 l_2}\right]}{2 m_1 l_1 l_2}}$$
-
-- **Período de oscilación en casos límite (pruebas `2b` y `2c`):** el tiempo ideal de un vaivén completo y su versión exacta para cualquier ángulo inicial $\theta_0$ son:
-
-$$T_{\text{ideal}} = 2\pi\sqrt{\frac{L}{g}}, \qquad T(\theta_0) = \frac{2\pi\sqrt{L/g}}{\text{AGM}\!\left(1, \cos\frac{\theta_0}{2}\right)}$$
-
-Aquí $\text{AGM}(a, b)$ toma repetidamente el promedio normal $\frac{a+b}{2}$ y el promedio multiplicativo $\sqrt{ab}$ hasta que ambos coinciden. Cuando la segunda articulación está bloqueada, el largo efectivo que sustituye a $L$ es:
-
-$$L_{\text{ef}} = \frac{m_1 l_1^2 + m_2 (l_1 + l_2)^2}{m_1 l_1 + m_2 (l_1 + l_2)}$$
-
-- **Error de retorno en el viaje de ida y vuelta (prueba `V3`):** al terminar el regreso, las velocidades deberían quedar con el signo contrario al inicio y los ángulos deberían volver al valor original:
-
-$$\|\Delta\theta\|_2 = \sqrt{(\theta_1^{\text{fin}} - \theta_1^{\text{ini}})^2 + (\theta_2^{\text{fin}} - \theta_2^{\text{ini}})^2}, \qquad \|\Delta\omega\|_2 = \sqrt{(\dot{\theta}_1^{\text{fin}} + \dot{\theta}_1^{\text{ini}})^2 + (\dot{\theta}_2^{\text{fin}} + \dot{\theta}_2^{\text{ini}})^2}$$
-
-### 7. Ecuaciones de los demás simuladores del repositorio
-
-- **Cadena de $N$ brazos rígidos (`pendulo_n_c.c`, hasta 300 brazos):** definiendo $S_i = \sum_{k=i}^{N} m_k$ como la masa total que cuelga del brazo $i$ hacia abajo, en cada paso de RK4 se resuelve el sistema $M\,\ddot{\theta} = \text{RHS}$:
-
-$$M_{ij} = S_{\max(i,j)}\, l_i l_j \cos(\theta_i - \theta_j)$$
-
-$$\text{RHS}_i = -\sum_{j=1}^{N} S_{\max(i,j)}\, l_i l_j \sin(\theta_i - \theta_j)\,\dot{\theta}_j^2 - S_i g l_i \sin\theta_i - b_i \dot{\theta}_i$$
-
-- **Péndulo doble con hilos elásticos de seda de araña (`pendulo_doble_elastico_c.c`):** cambia las varillas rígidas por hilos que se estiran (con elasticidad $E = 10\text{ GPa}$, resistencia máxima $\sigma_{\max} = 1.1\text{ GPa}$ y área transversal $A$) y sigue las posiciones $(x_1, y_1)$ y $(x_2, y_2)$ aplicando fuerza igual a masa por aceleración. Cada hilo tiene rigidez $k_i$, límite de ruptura $T_{\max}$ y solo tira cuando se estira más allá de su largo natural $l_i$:
-
-$$k_i = \frac{E\,A}{l_i}, \qquad T_{\max} = \sigma_{\max} A, \qquad T_i = \max\!\left(0,\; k_i(L_i - l_i) + c_i \dot{L}_i\right)$$
-
-Si la tensión $T_i$ supera $T_{\max}$, el hilo se rompe, la simulación se detiene y avisa qué masa cayó.
-
-- **Péndulo doble en tres dimensiones (`pendulo_3d.c`):** actualiza las posiciones en el espacio $(x, y, z)$ con una resistencia suave del aire $d$ usando pasos de posición (Verlet):
-
-$$\mathbf{r}_{n+1} = 2\mathbf{r}_n - \mathbf{r}_{n-1} + (\mathbf{g} - d\,\mathbf{v}_n)\Delta t^2$$
-
-y luego aplica 20 correcciones rápidas en cada paso (algoritmo SHAKE) para mantener firmes los largos $|\mathbf{r}_1| = L_1$ y $|\mathbf{r}_2 - \mathbf{r}_1| = L_2$.
-
-- **Péndulo simple en Python (`pendulo_main.py`):** modela una oscilación suave con frenado exponencial y muestra en tiempo real la tensión del brazo y la fuerza a lo largo del arco:
-
-$$\theta(t) = A e^{-b t} \cos(\omega t), \qquad \omega = \sqrt{\frac{g}{l}}, \qquad T = m g \cos\theta + \frac{m v^2}{l}, \qquad F_t = -m g \sin\theta$$
+  Si la tensión de cualquiera de los dos hilos supera ese límite, el hilo se rompe, la simulación se detiene y avisa qué masa cayó.
+- **Péndulo doble en tres dimensiones (`pendulo_3d.c`):** mueve las dos masas libremente en el espacio (izquierda-derecha, arriba-abajo y profundidad) con gravedad y una resistencia suave del aire. Actualiza las posiciones usando las dos posiciones anteriores y aplica en cada paso veinte pequeños reajustes rápidos para mantener intacto el largo rígido de las dos varillas.
+- **Péndulo simple en Python (`pendulo_main.py`):** representa un péndulo de un solo brazo con oscilación suave cuya amplitud se apaga poco a poco por fricción, mostrando en vivo la tensión del brazo y la fuerza que lo empuja a lo largo del arco.
 
 ---
 
